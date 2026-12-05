@@ -280,16 +280,27 @@ function render(angle, time){
     ctx.globalAlpha = 1;
   }
 
-  // 文案：树长完后淡入
-  var ta = (time - T_TEXT) / 1.2;
+  // 文案：树长完后渐显（渐变字 + 轻微上浮，避免突然砸出来）
+  var ta = (time - T_TEXT) / 1.6;
   if(ta > 0){
     if(ta > 1) ta = 1;
-    ctx.globalAlpha = ta;
-    ctx.fillStyle = '#fff';
+    var ease = 1 - Math.pow(1 - ta, 3);          // ease-out，收尾慢
+    var baseY = H * 0.40 + (1 - ease) * 16;      // 从下方 16px 浮上来
+
+    var g = ctx.createLinearGradient(0, baseY - 4, 0, baseY + 100);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.55, '#ffc6de');
+    g.addColorStop(1, '#ff8ab9');
+
+    ctx.globalAlpha = ease * 0.96;
     ctx.textBaseline = 'top';
-    ctx.font = '45px "SimHei","Microsoft YaHei","PingFang SC",sans-serif';
-    ctx.fillText('送给你', 40, H / 3);
-    ctx.fillText('圣诞快乐', 40, H / 3 + 55);
+    ctx.font = '40px "SimHei","Microsoft YaHei","PingFang SC",sans-serif';
+    ctx.shadowColor = 'rgba(255,150,195,0.45)';
+    ctx.shadowBlur = 14 * ease;
+    ctx.fillStyle = g;
+    ctx.fillText('送给你', 52, baseY, 320);
+    ctx.fillText('圣诞快乐', 52, baseY + 56, 320);
+    ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
   }
 }
