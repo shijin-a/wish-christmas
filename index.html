@@ -202,14 +202,20 @@ var list = [];
 var pool = [];
 for(var p = 0; p < pts.length; p++){ pool.push({ d: 0, x: 0, y: 0, s: 1, c: '', a: 1 }); }
 
-// 世界高度 y 投影到屏幕 y（用于让镜头对准正在生长的光）
-function projScreenY(y){
-  var yp = y * PITCH_COS;
-  var zp = y * PITCH_SIN + CAM_DIST;
+// 世界坐标投影到屏幕（不含镜头变换）
+function project3(x, y, z, ca, sa){
+  var xz = x * ca - z * sa;
+  var zz = x * sa + z * ca;
+  var yp = y * PITCH_COS - zz * PITCH_SIN;
+  var zp = y * PITCH_SIN + zz * PITCH_COS + CAM_DIST;
   yp -= CAM_HEIGHT;
-  if(zp <= 0.1) return H / 2;
-  return H / 2 - yp * SCALE_FACTOR / zp;
+  if(zp <= 0.1) return { x: W / 2, y: H / 2 };
+  var f = SCALE_FACTOR / zp;
+  return { x: W / 2 + xz * f, y: H / 2 - yp * f };
 }
+
+// 镜头的当前位置（会缓动追随螺旋上的光点）
+var camX = W / 2, camY = H / 2, camT = -1, camInit = false;
 
 function render(angle, time){
   ctx.fillStyle = '#000';
@@ -218,17 +224,38 @@ function render(angle, time){
   var ca = Math.cos(angle), sa = Math.sin(angle);
   var n = 0;
 
-  // —— 镜头：跟着光的高度往上走，同时一路后退到全景 ——
-  var CAM_ZOOM0 = 1.55;                      // 起始贴近倍数
-  var g = (time - 0.2) / T_TREE;
+  // —— 镜头：贴着螺旋上那束光走，同时一路后退成全景 ——
+  var CAM_ZOOM0 = 1.55;                     // 起始贴近倍数
+  var g = (time - 0.15) / T_TREE;
   if(g < 0) g = 0;
   if(g > 1) g = 1;
   var easeG = g * g * (3 - 2 * g);          // 平滑收尾
   var zoom = 1 + (CAM_ZOOM0 - 1) * (1 - easeG);
-  var gy = 0.2 + TREE_HEIGHT * Math.pow(g, 1.1) * 0.92;
-  var fy0 = projScreenY(gy);
+
+  // 光点此刻在螺旋上的位置（与 treeBirth 的时间轴对齐）
+  var uu = Math.pow(g, 1 / 1.6);
+  var tt = uu * 9 * TAU;
+  var bwv = Math.max(0, Math.sin((g * 5.8 + 0.15) * TAU));
+  var rrv = Math.pow(1 - g, 1.1) * 3.2 * (1 + 0.65 * bwv) * 0.95;
+  var tip = project3(Math.cos(tt) * rrv, TREE_HEIGHT * g + 0.2, Math.sin(tt) * rrv, ca, sa);
+
+  var dtc = camT < 0 ? 0.016 : Math.min(0.05, time - camT);
+  camT = time;
+
+  if(!camInit){                             // 第一帧直接对位，不要飞过去
+    camX = tip.x;
+    camY = tip.y;
+    camInit = true;
+  } else {
+    var kx = Math.min(1, dtc * 2.0);        // 横向缓动，把螺旋的快速绕圈抹平
+    var ky = Math.min(1, dtc * 3.2);
+    camX += (tip.x - camX) * kx;
+    camY += (tip.y - camY) * ky;
+  }
+
   var wgt = (zoom - 1) / (CAM_ZOOM0 - 1);
-  var camFy = H / 2 + (fy0 - H / 2) * wgt;  // 缩放到 1 时自动回到居中
+  var camFx = W / 2 + (camX - W / 2) * wgt;
+  var camFy = H / 2 + (camY - H / 2) * wgt;
   var gIn = Math.min(1, Math.max(0, (time - 0.22) / 0.6));  // 开头先黑一下
 
   for(var i = 0; i < pts.length; i++){
@@ -252,7 +279,7 @@ function render(angle, time){
     o.y = H / 2 - yp * f;
 
     // 套镜头：只缩放位置，点的大小不跟着放大（否则近处糊成一坨）
-    o.x = W / 2 + (o.x - W / 2) * zoom;
+    o.x = W / 2 + (o.x - camFx) * zoom;
     o.y = H / 2 + (o.y - camFy) * zoom;
 
     o.s = Math.max(1, 3.0 - zp * 0.1);
@@ -307,26 +334,25 @@ function render(angle, time){
     ctx.globalAlpha = 1;
   }
 
-  // 文案：树长完后渐显（渐变字 + 轻微上浮，避免突然砸出来）
+  // 文案：树长完后渐显（渐变字 + 轻微上浮）
   var ta = (time - T_TEXT) / 1.6;
   if(ta > 0){
     if(ta > 1) ta = 1;
     var ease = 1 - Math.pow(1 - ta, 3);          // ease-out，收尾慢
-    var baseY = H * 0.40 + (1 - ease) * 16;      // 从下方 16px 浮上来
+    var baseY = H * 0.44 + (1 - ease) * 16;      // 从下方 16px 浮上来
 
-    var g = ctx.createLinearGradient(0, baseY - 4, 0, baseY + 100);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.55, '#ffc6de');
-    g.addColorStop(1, '#ff8ab9');
+    var gr = ctx.createLinearGradient(0, baseY - 4, 0, baseY + 42);
+    gr.addColorStop(0, '#ffffff');
+    gr.addColorStop(0.55, '#ffc6de');
+    gr.addColorStop(1, '#ff8ab9');
 
     ctx.globalAlpha = ease * 0.96;
     ctx.textBaseline = 'top';
-    ctx.font = '40px "SimHei","Microsoft YaHei","PingFang SC",sans-serif';
+    ctx.font = '42px "SimHei","Microsoft YaHei","PingFang SC",sans-serif';
     ctx.shadowColor = 'rgba(255,150,195,0.45)';
     ctx.shadowBlur = 14 * ease;
-    ctx.fillStyle = g;
-    ctx.fillText('送给你', 52, baseY, 320);
-    ctx.fillText('圣诞快乐', 52, baseY + 56, 320);
+    ctx.fillStyle = gr;
+    ctx.fillText('圣诞快乐', 60, baseY, 340);
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
   }
@@ -360,6 +386,8 @@ requestAnimationFrame(loop);
 document.addEventListener('click', function(){
   elapsed = 0;
   angle = 0;
+  camT = -1;
+  camInit = false;
   for(var i = 0; i < flakes.length; i++){ respawn(flakes[i]); }
 });
 
