@@ -363,7 +363,9 @@ function loop(ts){
   if(dt > 0.05) dt = 0.05;
 
   elapsed += dt;
-  angle += 0.405 * dt;
+  // 生长阶段停止模型自转：这段时间里唯一的转动来自镜头绕行，
+  // 否则自转和绕行叠加会互相抵消，看起来像左右晃
+  if(elapsed > T_TREE + 0.2){ angle += 0.405 * dt; }
 
   for(var i = 0; i < flakes.length; i++){
     var f = flakes[i];
